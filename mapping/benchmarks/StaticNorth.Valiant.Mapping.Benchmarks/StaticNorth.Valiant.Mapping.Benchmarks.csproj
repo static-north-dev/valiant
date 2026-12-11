@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Riok.Mapperly" PrivateAssets="all" />
     <ProjectReference Include="../../src/StaticNorth.Valiant.Mapping/StaticNorth.Valiant.Mapping.csproj" />
     <ProjectReference Include="../../src/StaticNorth.Valiant.Mapping.SourceGeneration/StaticNorth.Valiant.Mapping.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
