@@ -1,7 +1,10 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using BasicStartup = StaticNorth.Valiant.Settings.AspNetCore.Samples.Basic.Startup;
 using ConfigurationStartup = StaticNorth.Valiant.Settings.AspNetCore.Samples.Configuration.Startup;
 using InvalidValidationStartup = StaticNorth.Valiant.Settings.AspNetCore.Samples.Validation.InvalidStartup;
@@ -32,6 +35,14 @@ public sealed class SettingsSamplesWebApplicationFactoryTests
             .IsEqualTo("/_valiant/settings");
         await Assert.That(uiResponse.StatusCode).IsEqualTo(HttpStatusCode.OK);
         await Assert.That(schemasResponse.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(uiResponse.Headers.CacheControl?.NoStore).IsTrue();
+        await Assert.That(uiResponse.Headers.GetValues("X-Frame-Options").Single()).IsEqualTo("DENY");
+        await Assert.That(uiResponse.Headers.GetValues("X-Content-Type-Options").Single()).IsEqualTo("nosniff");
+        await Assert.That(uiResponse.Headers.GetValues("Referrer-Policy").Single()).IsEqualTo("no-referrer");
+        var csp = uiResponse.Headers.GetValues("Content-Security-Policy").Single();
+        await Assert.That(csp).Contains("frame-ancestors 'none'");
+        await Assert.That(csp).Contains("script-src 'sha256-");
+        await Assert.That(csp).DoesNotContain("unsafe-inline");
         using var document = await ReadJson(schemasResponse);
         var schema = FindSchema(document, "BasicSettings");
         await Assert.That(schema.GetProperty("sectionPath").GetString())
@@ -89,8 +100,8 @@ public sealed class SettingsSamplesWebApplicationFactoryTests
     [Test]
     public async Task Runtime_Values_Load_Independently_Of_The_Schema_Catalog()
     {
-        await using var factory = CreateFactory<SecretRevealStartup>();
-        using var client = factory.CreateClient();
+        await using var factory = CreateSecretRevealFactory();
+        using var client = CreateSecretRevealClient(factory, "admin");
         var path = SecretRevealStartup.Path + "/schemas";
         using var catalogResponse = await client.GetAsync(path + "?schemaOnly=true&revealSecrets=true");
         using var catalog = await ReadJson(catalogResponse);
@@ -109,6 +120,7 @@ public sealed class SettingsSamplesWebApplicationFactoryTests
 
         await Assert.That(maskedResponse.Headers.CacheControl?.NoStore).IsTrue();
         await Assert.That(revealedResponse.Headers.CacheControl?.NoStore).IsTrue();
+        await Assert.That(masked.RootElement.GetProperty("canRevealSecrets").GetBoolean()).IsTrue();
         await Assert.That(masked.RootElement.GetProperty("runtimeValues").GetProperty("ApiKey").GetString()).IsEqualTo("********");
         await Assert.That(revealed.RootElement.GetProperty("runtimeValues").GetProperty("ApiKey").GetString()).IsEqualTo("revealable-secret");
         await Assert.That(revealed.RootElement.TryGetProperty("schemas", out _)).IsFalse();
@@ -117,29 +129,36 @@ public sealed class SettingsSamplesWebApplicationFactoryTests
     }
 
     [Test]
-    public async Task Secret_Reveal_Sample_Requires_Explicit_Query_Opt_In()
+    public async Task Secret_Reveal_Sample_Separates_Read_And_Reveal_Permissions()
     {
-        await using var factory = CreateFactory<SecretRevealStartup>();
-        using var client = factory.CreateClient();
+        await using var factory = CreateSecretRevealFactory();
+        using var anonymous = CreateSecretRevealClient(factory);
+        using var reader = CreateSecretRevealClient(factory, "operator");
+        using var admin = CreateSecretRevealClient(factory, "admin");
+        var path = SecretRevealStartup.Path + "/schemas";
 
-        var maskedResponse = await client.GetAsync(SecretRevealStartup.Path + "/schemas");
-        var revealedResponse = await client.GetAsync(SecretRevealStartup.Path + "/schemas?revealSecrets=true");
-
-        await Assert.That(maskedResponse.Headers.CacheControl?.NoStore).IsTrue();
-        await Assert.That(revealedResponse.Headers.CacheControl?.NoStore).IsTrue();
-        await Assert.That(maskedResponse.StatusCode).IsEqualTo(HttpStatusCode.OK);
-        await Assert.That(revealedResponse.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        using var deniedUi = await anonymous.GetAsync(SecretRevealStartup.Path);
+        using var deniedSchemas = await anonymous.GetAsync(path);
+        using var allowedUi = await reader.GetAsync(SecretRevealStartup.Path);
+        using var maskedResponse = await reader.GetAsync(path);
         using var maskedDocument = await ReadJson(maskedResponse);
-        using var revealedDocument = await ReadJson(revealedResponse);
-        var maskedValues = FindSchema(maskedDocument, "SecretRevealSettings").GetProperty("runtimeValues");
-        var revealedValues = FindSchema(revealedDocument, "SecretRevealSettings").GetProperty("runtimeValues");
+        var schema = FindSchema(maskedDocument, "SecretRevealSettings");
+        var url = path + "?schemaType=" + Uri.EscapeDataString(schema.GetProperty("typeName").GetString()!) +
+            "&section=" + Uri.EscapeDataString(schema.GetProperty("sectionPath").GetString()!) +
+            "&name=SecretRevealSettings";
+        using var maskedSection = await reader.GetAsync(url);
+        using var maskedSectionDocument = await ReadJson(maskedSection);
+        using var forbiddenSection = await reader.GetAsync(url + "&revealSecrets=true");
+        using var forbiddenBulk = await admin.GetAsync(path + "?revealSecrets=true");
 
-        await Assert.That(maskedValues.GetProperty("ApiKey").GetString()).IsEqualTo("********");
-        await Assert.That(revealedValues.GetProperty("ApiKey").GetString()).IsEqualTo("revealable-secret");
-        await Assert.That(maskedDocument.RootElement.GetProperty("canRevealSecrets").GetBoolean()).IsTrue();
-        await Assert.That(maskedDocument.RootElement.GetProperty("secretsRevealed").GetBoolean()).IsFalse();
-        await Assert.That(revealedDocument.RootElement.GetProperty("canRevealSecrets").GetBoolean()).IsTrue();
-        await Assert.That(revealedDocument.RootElement.GetProperty("secretsRevealed").GetBoolean()).IsTrue();
+        await Assert.That(deniedUi.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+        await Assert.That(deniedSchemas.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+        await Assert.That(allowedUi.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(maskedResponse.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(schema.GetProperty("runtimeValues").GetProperty("ApiKey").GetString()).IsEqualTo("********");
+        await Assert.That(maskedSectionDocument.RootElement.GetProperty("canRevealSecrets").GetBoolean()).IsFalse();
+        await Assert.That(forbiddenSection.StatusCode).IsEqualTo(HttpStatusCode.Forbidden);
+        await Assert.That(forbiddenBulk.StatusCode).IsEqualTo(HttpStatusCode.Forbidden);
     }
 
     [Test]
@@ -194,6 +213,32 @@ public sealed class SettingsSamplesWebApplicationFactoryTests
         where TStartup : class
     {
         return new SettingsSampleApplicationFactory<TStartup>();
+    }
+
+    private static WebApplicationFactory<SecretRevealStartup> CreateSecretRevealFactory()
+    {
+        return CreateFactory<SecretRevealStartup>().WithWebHostBuilder(builder => builder
+            .ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["SettingsSample:OperatorPassword"] = "operator-fixture",
+                    ["SettingsSample:AdminPassword"] = "admin-fixture"
+                })));
+    }
+
+    private static HttpClient CreateSecretRevealClient(WebApplicationFactory<SecretRevealStartup> factory, string? user = null)
+    {
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost")
+        });
+        if (user is not null)
+        {
+            var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{user}-fixture"));
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", credentials);
+        }
+
+        return client;
     }
 
     private static async Task<JsonDocument> ReadJson(HttpResponseMessage response)

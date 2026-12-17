@@ -1,7 +1,24 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace StaticNorth.Valiant.Settings.AspNetCore;
 
 internal static class ValiantSettingsUiPage
 {
+    public static string ContentSecurityPolicy { get; } =
+        "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; connect-src 'self'; " +
+        $"style-src 'sha256-{HashInlineContent("style")}'; script-src 'sha256-{HashInlineContent("script")}'";
+
+    private static string HashInlineContent(string element)
+    {
+        var startTag = $"<{element}>";
+        var start = Html.IndexOf(startTag, StringComparison.Ordinal) + startTag.Length;
+        var end = Html.IndexOf($"</{element}>", start, StringComparison.Ordinal);
+        var content = Html[start..end].ReplaceLineEndings("\n");
+
+        return Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+    }
+
     public const string Html = """
 <!doctype html>
 <html lang="en">
@@ -341,6 +358,15 @@ internal static class ValiantSettingsUiPage
       line-height: 1.5;
       padding: 24px 8px;
       text-align: center;
+    }
+
+    .catalog-retry {
+      margin: 0 auto;
+      max-width: max-content;
+    }
+
+    .catalog-retry:not([hidden]) {
+      display: flex;
     }
 
     .detail {
@@ -813,10 +839,7 @@ internal static class ValiantSettingsUiPage
           <div class="eyebrow">Settings schema</div>
           <h1>Valiant settings</h1>
           <p class="subtitle">Generated settings schemas, grouped by configuration section and model type.</p>
-          <div class="stat-row" id="stats">
-            <span class="chip">0 sections</span>
-            <span class="chip">0 properties</span>
-          </div>
+          <div class="stat-row" id="stats"></div>
         </div>
         <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle theme">
           <span class="theme-knob" id="themeIcon"></span>
@@ -828,20 +851,22 @@ internal static class ValiantSettingsUiPage
       <aside class="sidebar">
         <div class="search-wrap">
           <span class="search-icon" aria-hidden="true"></span>
-          <input class="search" id="search" type="search" placeholder="Find sections or keys" aria-label="Filter settings">
+          <input class="search" id="search" type="search" placeholder="Find sections or keys" aria-label="Filter settings" disabled>
         </div>
         <div class="schema-list" id="schemaList"></div>
       </aside>
 
       <div class="clipboard-status" id="clipboardStatus" role="status"></div>
       <main class="detail" id="detail">
-        <div class="empty">Loading settings schemas.</div>
+        <div class="empty" id="catalogStatus" role="status">Loading settings schemas.</div>
+        <button class="copy-chip catalog-retry" id="retryCatalog" type="button" hidden>Retry</button>
       </main>
     </div>
   </div>
 
   <script>
     const state = {
+      catalogLoaded: false,
       schemas: [],
       selected: 0,
       filter: "",
@@ -861,6 +886,8 @@ internal static class ValiantSettingsUiPage
     const stats = document.getElementById("stats");
     const themeToggle = document.getElementById("themeToggle");
     const themeIcon = document.getElementById("themeIcon");
+    const catalogStatus = document.getElementById("catalogStatus");
+    const retryCatalog = document.getElementById("retryCatalog");
 
     const schemaUrl = new URL(window.location.href);
     schemaUrl.pathname = schemaUrl.pathname.replace(/\/?$/, "/schemas");
@@ -869,13 +896,24 @@ internal static class ValiantSettingsUiPage
 
     function start() {
       applyTheme();
-      renderChrome();
+      document.querySelector(".search-icon").innerHTML = icons.search(15);
 
       search.addEventListener("input", () => {
+        if (!state.catalogLoaded) return;
         state.filter = search.value.trim().toLowerCase();
         renderList();
         renderSelected();
         loadSelectedRuntime();
+      });
+
+      retryCatalog.addEventListener("click", () => {
+        if (retryCatalog.getAttribute("aria-disabled") !== "true") loadSchemas(true);
+      });
+      window.addEventListener("pagehide", () => {
+        if (!state.jsonVisible || state.jsonMode !== "runtime") return;
+        resetRuntime();
+        setJsonView("hidden");
+        renderSelected();
       });
 
       themeToggle.addEventListener("click", () => {
@@ -899,26 +937,34 @@ internal static class ValiantSettingsUiPage
       loadSchemas();
     }
 
-    function loadSchemas() {
+    async function loadSchemas(retrying = false) {
       const url = new URL(schemaUrl);
       url.searchParams.set("schemaOnly", "true");
 
-      return fetchJson(url)
-        .then(document => {
-          state.schemas = (document.schemas || []).map(schema => ({
-            ...schema,
-            flatProperties: flattenProperties(schema)
-          }));
-          state.showRuntimeValues = Boolean(document.showRuntimeValues);
-          state.canRevealSecrets = Boolean(document.canRevealSecrets);
-          renderChrome();
-          renderList();
-          renderSelected();
-          loadSelectedRuntime();
-        })
-        .catch(error => {
-          detail.innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
-        });
+      retryCatalog.setAttribute("aria-disabled", "true");
+      catalogStatus.textContent = "Loading settings schemas.";
+      try {
+        const catalog = await fetchJson(url);
+        state.schemas = (catalog.schemas || []).map(schema => ({
+          ...schema,
+          flatProperties: flattenProperties(schema)
+        }));
+        state.showRuntimeValues = Boolean(catalog.showRuntimeValues);
+        state.canRevealSecrets = Boolean(catalog.canRevealSecrets);
+      } catch (error) {
+        catalogStatus.textContent = "Could not load settings schemas. " + error.message;
+        retryCatalog.hidden = false;
+        retryCatalog.removeAttribute("aria-disabled");
+        return;
+      }
+
+      state.catalogLoaded = true;
+      search.disabled = false;
+      renderChrome();
+      renderList();
+      renderSelected();
+      if (retrying) search.focus();
+      loadSelectedRuntime();
     }
 
     async function fetchJson(url, signal) {
@@ -975,7 +1021,6 @@ internal static class ValiantSettingsUiPage
         <span class="chip">${state.schemas.length}&nbsp;${state.schemas.length === 1 ? "section" : "sections"}</span>
         <span class="chip">${totalProperties}&nbsp;${totalProperties === 1 ? "property" : "properties"}</span>
       `;
-      document.querySelector(".search-icon").innerHTML = icons.search(15);
     }
 
     function matchesSection(schema) {
@@ -1105,6 +1150,8 @@ internal static class ValiantSettingsUiPage
         </section>
       `;
 
+      indentPropertyRows();
+
       detail.querySelector("#jsonView")?.addEventListener("change", event => {
         setJsonView(event.currentTarget.value);
         if (!state.jsonVisible || state.jsonMode !== "runtime") resetRuntime();
@@ -1117,6 +1164,7 @@ internal static class ValiantSettingsUiPage
         const { visibleProperties, requiredCount } = getVisibleProperties(schema);
         detail.querySelector("#propertyStats").innerHTML = renderPropertyStats(properties, visibleProperties, requiredCount);
         detail.querySelector("#propertyResults").innerHTML = renderPropertyResults(properties, visibleProperties);
+        indentPropertyRows();
       });
     }
 
@@ -1247,7 +1295,7 @@ internal static class ValiantSettingsUiPage
                 <span class="meta-label">Copy</span>
                 <span class="copy-icon">${icons.copy(13)}</span>
               </button>
-              ${state.canRevealSecrets
+              ${(state.runtime.canRevealSecrets ?? state.canRevealSecrets)
                 ? `<button class="copy-chip" type="button" data-toggle-secrets>
                     <span class="meta-label">${state.runtime.secretsRevealed ? "Hide secrets" : "Reveal secrets"}</span>
                     <span class="copy-icon">${state.runtime.secretsRevealed ? icons.eyeOff(13) : icons.eye(13)}</span>
@@ -1258,6 +1306,12 @@ internal static class ValiantSettingsUiPage
           <pre class="json-code"><code>${escapeHtml(json)}</code></pre>
         </section>
       `;
+    }
+
+    function indentPropertyRows() {
+      for (const row of detail.querySelectorAll("[data-property-depth]")) {
+        row.style.paddingInlineStart = (26 + Number(row.dataset.propertyDepth) * 24) + "px";
+      }
     }
 
     function renderProperty(property) {
@@ -1273,7 +1327,7 @@ internal static class ValiantSettingsUiPage
         : "";
 
       return `
-        <div class="property-row" style="padding-left:${26 + property.depth * 24}px">
+        <div class="property-row" data-property-depth="${property.depth}">
           <div class="property-badge ${meta.className}">${meta.abbr}</div>
           <div class="property-main">
             <div class="property-heading">
