@@ -410,6 +410,13 @@ jobs:
       - name: Validate downloaded agent documentation
         run: node docs/scripts/check-agent-artifacts.mjs docs/build
 
+      - name: Install and verify locked Wrangler
+        working-directory: docs
+        run: |
+          npm ci --no-audit
+          version="$(node -p "require('./package.json').dependencies.wrangler")"
+          test "$(./node_modules/.bin/wrangler --version)" = "$version"
+
       - name: Check the reviewed commit is still current
         shell: bash
         env:
@@ -430,11 +437,17 @@ jobs:
       - name: Deploy documentation
         id: deploy
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        env:
+          # Keep the action on the verified CLI even if its install fallback runs.
+          npm_config_dry_run: "true"
+          npm_config_offline: "true"
+          npm_config_ignore_scripts: "true"
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
           wranglerVersion: 4.156.1
+          packageManager: npm
           workingDirectory: docs
           command: pages deploy build --project-name=${{ env.CLOUDFLARE_PAGES_PROJECT }} --branch=${{ env.CLOUDFLARE_PAGES_PRODUCTION_BRANCH }}
 

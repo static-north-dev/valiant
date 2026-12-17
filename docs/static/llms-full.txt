@@ -1662,6 +1662,24 @@ var result = QueryStringSerializer.Serialize(
 
 The serializer reads public getters, URL-encodes keys and values, and preserves array order. Delimited formats skip null items and omit empty collections. When an optional key is absent, parsing keeps the target property's initialized or default value. To round-trip an omitted empty collection as empty, initialize that property to an empty collection. Complex collection shapes require JSON query values. Strict parsing with JSON disabled treats a scalar value for a collection of strings as literal text. Dot-notation and deep-object serialization return a structured error after 64 nested levels.
 
+When sending a request DTO to a Valiant endpoint that uses strict whole-request
+binding, enable `UseEndpointQueryNames`. For example, when
+`SearchRequest.Search` is marked with `[FromQuery(Name = "term")]`, this emits
+`?term=books`:
+
+```csharp
+var result = QueryStringSerializer.Serialize(
+    new SearchRequest { Search = "books" },
+    new QuerySerializationOptions { UseEndpointQueryNames = true });
+```
+
+This mode emits readable root properties selected by endpoint binding,
+including inherited ones, and uses the declared aliases. Nested members keep
+their CLR names when using dot notation or deep object syntax. Choose formats
+allowed by the receiving endpoint, and avoid aliases that overlap an encoded
+nested property path. The default serializer continues to emit
+CLR property names for standalone parsing and legacy whole-request binding.
+
 #### Structured errors
 
 `QueryErrorKind.Validation` means the supplied value or target shape is invalid—for example, an invalid `Guid`, empty array element, or unsupported type. `QueryErrorKind.Configuration` means the request used a disabled format or serialization options could not represent the requested shape.
@@ -2360,7 +2378,7 @@ Select one startup type in
 | `Basic.Startup` | `AddValiantSettings()` and the default `/_valiant/settings` explorer and schema routes | [`Basic`](https://github.com/static-north-dev/valiant/tree/main/settings/samples/StaticNorth.Valiant.Settings.AspNetCore.Samples/Basic) |
 | `Configuration.Startup` | A custom `/admin/settings` path and authorization conventions on the returned `RouteGroupBuilder` | [`Configuration`](https://github.com/static-north-dev/valiant/tree/main/settings/samples/StaticNorth.Valiant.Settings.AspNetCore.Samples/Configuration) |
 | `RuntimeValues.Startup` | `ShowRuntimeValues = true`, explicit secret masking, defensive name-based masking, and reveal disabled | [`RuntimeValues`](https://github.com/static-north-dev/valiant/tree/main/settings/samples/StaticNorth.Valiant.Settings.AspNetCore.Samples/RuntimeValues) |
-| `SecretReveal.Startup` | `AllowSecretReveal = true` with explicit `?revealSecrets=true` opt-in | [`SecretReveal`](https://github.com/static-north-dev/valiant/tree/main/settings/samples/StaticNorth.Valiant.Settings.AspNetCore.Samples/SecretReveal) |
+| `SecretReveal.Startup` | Separate permissions to read settings and reveal secrets for a selected schema | [`SecretReveal`](https://github.com/static-north-dev/valiant/tree/main/settings/samples/StaticNorth.Valiant.Settings.AspNetCore.Samples/SecretReveal) |
 | `Validation.Startup` | `ValidateWithValiant = true` with permissive behavior when a configured model has no validator | [`Validation`](https://github.com/static-north-dev/valiant/tree/main/settings/samples/StaticNorth.Valiant.Settings.AspNetCore.Samples/Validation) |
 | `Validation.InvalidStartup` | Valiant failures translated into `OptionsValidationException` failures | [`Validation`](https://github.com/static-north-dev/valiant/tree/main/settings/samples/StaticNorth.Valiant.Settings.AspNetCore.Samples/Validation) |
 | `Validation.RequiredStartup` | `RequireValidators = true` failing when a configured settings model has no matching validator | [`Validation`](https://github.com/static-north-dev/valiant/tree/main/settings/samples/StaticNorth.Valiant.Settings.AspNetCore.Samples/Validation) |
@@ -2377,13 +2395,20 @@ With the HTTP launch profile running on port `5194`:
 curl -i http://localhost:5194/_valiant/settings
 curl -i -H "X-Settings-Admin: true" http://localhost:5194/admin/settings
 curl -s http://localhost:5194/runtime-values/schemas
-curl -s "http://localhost:5194/secret-reveal/schemas?revealSecrets=true"
 curl -i http://localhost:5194/validation/invalid
 ```
 
 The configuration sample uses a deliberately small header-based demo
 authentication handler. Replace it with the host application's real
 authentication and authorization policy.
+
+For the secret reveal sample, set `SettingsSample__OperatorPassword` and
+`SettingsSample__AdminPassword` to separate local sample passwords in the
+environment. Run the project with `--launch-profile https` and open
+`https://localhost:7194/secret-reveal` using your trusted .NET development
+certificate. Sign in as `operator` to view masked values or as `admin` to reveal
+secrets in a selected schema. Use the host application's authentication scheme
+when configuring the explorer in production.
 
 Runtime values and secret reveal are administrative capabilities. Protect the
 returned route group before enabling either outside local development. See
@@ -2551,7 +2576,7 @@ Only models with `configure: true` receive Options binding and validation adapte
 
 `StaticNorth.Valiant.Settings.AspNetCore` provides a settings explorer and a JSON document backed by generated schema providers.
 
-Treat both routes as administrative endpoints. Configure your application's authentication scheme and an authorization policy named `SettingsAdministrators` before building the app. Apply the policy to the returned route group so it covers both routes.
+Treat both routes as administrative endpoints. Configure your application's authentication scheme and an authorization policy named `SettingsAdministrators` before building the app. Apply the policy to the returned route group so it covers both routes. Mount the settings routes outside groups marked `AllowAnonymous`.
 
 ```csharp
 using StaticNorth.Valiant.Settings.AspNetCore;
@@ -2602,27 +2627,29 @@ app.MapValiantSettingsUi(options =>
 
 Runtime values come from the host's default `IOptions<TSettings>` instance for each registered schema. With the default Options registration, this instance is cached on first use and does not track configuration reloads. The explorer reports values as unavailable when the host has neither Options configuration for that model nor an explicitly supplied options instance. Runtime values can include defaults and values assigned by configuration or post-configuration. Declared defaults in the property list describe constant initializers.
 
-The explorer loads the schema catalog first and requests values for the selected section when you open its Runtime view. Changing sections clears revealed values. A request to `/schemas` without a section selector still returns the full document.
+The explorer loads the schema catalog first and requests values for the selected section when you open its Runtime view. Changing sections or leaving the page clears revealed values from the explorer. A request to `/schemas` without a section selector returns the full document.
 
 #### Protect secrets
 
 `[ValiantSecret]` properties are masked. Valiant also masks common sensitive names such as `Password`, `Secret`, `Token`, `ApiKey`, `ClientSecret`, and `ConnectionString`.
 
-Enable reveal only when every caller authorized by the route policy may read the unmasked values. The same policy governs direct JSON requests and the reveal button.
+Register two named policies in the host to grant read access and secret reveal separately. The explorer shows the Reveal secrets button when the current user can reveal values for the selected schema.
 
 ```csharp
-RouteGroupBuilder settings = app.MapValiantSettingsUi(options =>
+app.MapValiantSettingsUi(options =>
 {
+    options.AuthorizationPolicy = "SettingsAdministrators";
     options.ShowRuntimeValues = true;
     options.AllowSecretReveal = true;
+    options.SecretRevealPolicy = "SettingsSecretReaders";
 });
-
-settings.RequireAuthorization("SettingsAdministrators");
 ```
 
-Secret values remain masked until a user selects reveal. The JSON endpoint accepts `?revealSecrets=true` only when `AllowSecretReveal` is enabled.
+The group policy authenticates the user. The reveal policy evaluates additional requirements on that user and receives the selected `ValiantSettingsSchema` as its resource. Register the authentication scheme on the group policy or in the host defaults. Define the reveal policy with requirements such as a dedicated role or claim, without specifying an authentication scheme.
 
-Masked secret getters are not evaluated. The generated schema controls runtime projection. Recursive objects beyond the schema boundary become empty objects. Unsupported opaque values and non-finite floating-point values become `null`. Options or getter failures return a generic message so exception text cannot expose credentials. Schema responses use `Cache-Control: no-store`, including when secrets are revealed.
+With a separate reveal policy configured, `?revealSecrets=true` requires a selected schema and permission to reveal it. Unauthorized and bulk reveal requests return HTTP 403 for callers admitted by the group policy. Existing configurations that enable reveal without a separate policy continue to use the group's authorization for both masked and unmasked responses, including the full document.
+
+Masked secret getters are not evaluated. The generated schema controls runtime projection. Recursive objects beyond the schema boundary become empty objects. Unsupported opaque values and non-finite floating-point values become `null`. Options or getter failures return a generic message so exception text cannot expose credentials. The UI and schema responses use `Cache-Control: no-store`. The UI's Content Security Policy uses hashes for its own script and styles and permits same-origin fetches. If the host adds another policy, allow the UI hashes there as well.
 
 Direct callers of `ValiantSettingsSchemaDocumentFactory.Create` must also enable both `revealSecrets` and `canRevealSecrets` to reveal values.
 

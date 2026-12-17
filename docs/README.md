@@ -12,7 +12,7 @@ sections, but share one version inventory, snapshot, and version selector.
 ## Commands
 
 ```bash
-npm install
+npm ci
 npm run start
 npm run build
 npm run serve
@@ -169,7 +169,9 @@ review. After the snapshot is merged, rerun the workflow from `main` to deploy
 the verified commit.
 
 The workflow creates a missing Pages project with production branch `main`.
-The deployed static output is `docs/build`.
+The deployed static output is `docs/build`. The documentation dependency audit
+covers Wrangler. The deploy job installs it from `package-lock.json` and verifies
+the installed version before passing Cloudflare credentials to the deploy action.
 
 Configure these GitHub Actions secrets in the `docs-production` environment.
 Allow deployments to that environment only from the `main` branch.

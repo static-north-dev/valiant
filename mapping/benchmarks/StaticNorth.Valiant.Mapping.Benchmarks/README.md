@@ -8,8 +8,8 @@ Mapperly:
   collections containing 0, 10, or 100 elements.
 - `ArrayCollectionMappingBenchmarks` maps exact-size arrays.
 - `SetCollectionMappingBenchmarks` maps directly into `HashSet<T>`.
-- `EnumerableCollectionMappingBenchmarks` maps an `IEnumerable<T>` whose runtime
-  value is an array, covering runtime exact-sizing.
+- `EnumerableCollectionMappingBenchmarks` maps an `IEnumerable<T>` backed by an
+  array, a countable list, or a replayable iterator with an unknown count.
 
 `GlobalSetup` deep-compares every mapped scalar, nested object, and collection
 element before timing begins. Mapper construction and source creation are

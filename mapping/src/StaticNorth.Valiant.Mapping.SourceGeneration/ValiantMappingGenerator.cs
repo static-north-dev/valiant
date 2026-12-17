@@ -2175,10 +2175,15 @@ public sealed partial class ValiantMappingGenerator : IIncrementalGenerator
             .ToImmutableArray();
         if (!applicableMappers.IsEmpty)
         {
-            if (applicableMappers[0].BranchCondition is null)
+            var firstMapper = applicableMappers[0];
+            if (firstMapper.BranchCondition is null)
             {
                 mappedExpression = new MappedExpressionModel(
-                    applicableMappers[0].MapperExpression + ".Map(" + sourceExpression + ")", [], capturesConfigureLocals: true);
+                    firstMapper.MapperExpression + ".Map(" + sourceExpression + ")",
+                    [],
+                    mapperLocal: new ConfiguredMapperLocal(
+                        firstMapper.MapperExpression,
+                        GetMapperInterfaceDisplayName(firstMapper.SourceType, firstMapper.TargetType)));
                 return true;
             }
 
@@ -2322,7 +2327,8 @@ public sealed partial class ValiantMappingGenerator : IIncrementalGenerator
             sourceElementType,
             targetElementTypeName,
             mappedElementExpression.Expression,
-            capacityExpression);
+            capacityExpression,
+            mappedElementExpression.MapperLocal?.Type);
         var collectionMapping = new CollectionMappingModel(
             methodName,
             kind,
@@ -2335,18 +2341,23 @@ public sealed partial class ValiantMappingGenerator : IIncrementalGenerator
                 ? mappedElementExpression.Expression
                 : mappedElementExpression.Expression.Replace(elementParameter, "item"),
             capacityExpression,
-            mappedElementExpression.CapturesConfigureLocals);
+            mappedElementExpression.CapturesConfigureLocals,
+            mappedElementExpression.MapperLocal);
         var collectionMappings = ImmutableArray.CreateBuilder<CollectionMappingModel>();
         collectionMappings.AddRange(mappedElementExpression.CollectionMappings);
         collectionMappings.Add(collectionMapping);
-        // Pass element conversions that use a captured mapper into the collection helper.
-        var elementMapperArgument = collectionMapping.RequiresElementMapper
-            ? ", " + elementParameter + " => " + mappedElementExpression.Expression
-            : string.Empty;
+        // Thread the already-resolved mapper through nested collections without capturing it.
+        // Conditional conversions can also refer to the parent source and still need a callback.
+        var elementMapperArgument = collectionMapping.MapperLocal is { } mapperLocal
+            ? ", " + mapperLocal.Name
+            : collectionMapping.RequiresElementMapper
+                ? ", " + elementParameter + " => " + mappedElementExpression.Expression
+                : string.Empty;
         return new MappedExpressionModel(
             methodName + "(" + sourceExpression + elementMapperArgument + ")",
             DeduplicateCollectionMappings(collectionMappings.ToImmutable()),
-            collectionMapping.RequiresElementMapper);
+            collectionMapping.RequiresElementMapper,
+            collectionMapping.MapperLocal);
     }
 
     private static string CreateArrayAllocationFormat(ITypeSymbol elementType)
@@ -2449,7 +2460,8 @@ public sealed partial class ValiantMappingGenerator : IIncrementalGenerator
         string sourceElementType,
         string targetElementType,
         string mappedElementExpression,
-        string? capacityExpression)
+        string? capacityExpression,
+        string? mapperType)
     {
         const ulong offsetA = 14695981039346656037UL;
         const ulong offsetB = 1099511628211UL;
@@ -2464,6 +2476,10 @@ public sealed partial class ValiantMappingGenerator : IIncrementalGenerator
         AddHashValue(targetElementType);
         AddHashValue(mappedElementExpression);
         AddHashValue(capacityExpression ?? string.Empty);
+        if (mapperType is not null)
+        {
+            AddHashValue(mapperType);
+        }
 
         return "__ValiantMapCollection_" +
             hashA.ToString("x16", CultureInfo.InvariantCulture) +

@@ -63,6 +63,8 @@ public static class QueryStringParser
 
     internal static string[] GetEndpointQueryAliases(Type type) => GetQueryType(type).EndpointAliases;
 
+    internal static ReadOnlySpan<QueryProperty> GetEndpointQueryProperties(Type type) => GetQueryType(type).EndpointProperties;
+
     internal static bool CanBindDelimitedCollection(Type type, Type elementType)
     {
         var shape = GetQueryType(type);
@@ -1059,7 +1061,7 @@ public static class QueryStringParser
         public string[] EndpointAliases { get; } = [];
     }
 
-    private readonly record struct QueryProperty(PropertyInfo Property, string Name, bool IsRequired = false);
+    internal readonly record struct QueryProperty(PropertyInfo Property, string Name, bool IsRequired = false);
 
     private sealed class QueryNode
     {
