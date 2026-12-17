@@ -19,4 +19,10 @@ public sealed class QuerySerializationOptions
     /// Gets whether complex object values can be emitted as JSON query values.
     /// </summary>
     public bool EnableJsonQueryValues { get; init; }
+
+    /// <summary>
+    /// Gets whether to emit only root properties bound by strict whole-request endpoint
+    /// binding, using their <c>FromQuery</c> names. Nested properties keep their CLR names.
+    /// </summary>
+    public bool UseEndpointQueryNames { get; init; }
 }
