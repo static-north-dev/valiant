@@ -53,6 +53,17 @@ test('CI validates pushes and pull requests on main', () => {
   assert.doesNotMatch(ciWorkflow, /branches:\n\s+- develop/);
 });
 
+test('CI and release locked restores gate transitive NuGet advisories', () => {
+  assert.match(
+    job(ciWorkflow, 'dependency-audit'),
+    /dotnet restore StaticNorth\.Valiant\.sln --locked-mode -p:NuGetAuditMode=all/,
+  );
+  assert.match(
+    job(releaseWorkflow, 'prepare'),
+    /dotnet restore StaticNorth\.Valiant\.Release\.slnf --locked-mode -p:NuGetAuditMode=all/,
+  );
+});
+
 test('published releases only verify and publish NuGet packages', () => {
   assert.match(
     releaseWorkflow,
@@ -239,7 +250,20 @@ test('the final docs artifact is built and deployed from the reviewed SHA', () =
   assert.match(deploy, /DOCS_EXPECTED_REVISION: \$\{\{ github\.sha \}\}/);
   assert.match(deploy, /node docs\/scripts\/check-agent-http\.mjs "\$\{DOCS_DEPLOYMENT_URL:\?Wrangler did not return a deployment URL\}"/);
   assert.doesNotMatch(deploy, /check-agent-http\.mjs https:\/\/valiant\.staticnorth\.dev/);
-  assert.doesNotMatch(deploy, /npm (ci|run build)/);
+  assert.doesNotMatch(deploy, /npm run build/);
+});
+
+test('docs deploy verifies locked Wrangler before giving Cloudflare credentials to the action', () => {
+  const deploy = job(docsWorkflow, 'deploy-docs');
+  const install = deploy.indexOf('Install and verify locked Wrangler');
+  const credentials = deploy.indexOf('secrets.CLOUDFLARE_API_TOKEN');
+  assert.ok(install >= 0 && credentials > install);
+  assert.match(deploy.slice(install, credentials), /npm ci --no-audit/);
+  assert.match(deploy.slice(install, credentials), /node_modules\/\.bin\/wrangler --version/);
+  assert.match(deploy, /npm_config_dry_run: "true"/);
+  assert.match(deploy, /npm_config_offline: "true"/);
+  assert.match(deploy, /npm_config_ignore_scripts: "true"/);
+  assert.match(deploy, new RegExp(`wranglerVersion: ${require('../package.json').dependencies.wrangler.replaceAll('.', '\\.')}\\s`));
 });
 
 test('manual publication idempotently provisions the shared Cloudflare project', () => {

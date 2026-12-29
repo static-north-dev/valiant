@@ -112,13 +112,17 @@ public static class ValiantMinimalApiExtensions
                 continue;
             }
 
-            resolvedValidators ??= new object?[plan.TypePlans.Length];
             var typePlan = plan.TypePlans[candidate.TypePlanIndex];
-            var validators = resolvedValidators[candidate.TypePlanIndex];
-            if (validators is null)
+            object validators;
+            if (plan.RequiresValidatorCache)
+            {
+                resolvedValidators ??= new object?[plan.TypePlans.Length];
+                validators = resolvedValidators[candidate.TypePlanIndex] ??=
+                    typePlan.ResolveValidators(invocationContext.HttpContext.RequestServices);
+            }
+            else
             {
                 validators = typePlan.ResolveValidators(invocationContext.HttpContext.RequestServices);
-                resolvedValidators[candidate.TypePlanIndex] = validators;
             }
 
             var candidateFailures = await typePlan
@@ -176,7 +180,7 @@ public static class ValiantMinimalApiExtensions
             candidates.Add(new ValidationCandidate(index, typePlanIndex));
         }
 
-        return new ValidationPlan(candidates.ToArray(), typePlans.ToArray());
+        return new ValidationPlan(candidates.ToArray(), typePlans.ToArray(), candidates.Count != typePlans.Count);
     }
 
     private static IReadOnlyDictionary<Type, ValidationTypePlan> CreateGeneratedPlans(
@@ -250,7 +254,8 @@ public static class ValiantMinimalApiExtensions
 
     private sealed record ValidationPlan(
         ValidationCandidate[] Candidates,
-        ValidationTypePlan[] TypePlans);
+        ValidationTypePlan[] TypePlans,
+        bool RequiresValidatorCache);
 
     private sealed class ValiantValidationEndpointFilter(ValidationPlan plan, EndpointFilterDelegate next)
     {

@@ -456,7 +456,14 @@ public sealed partial class ValiantMappingGenerator
             .Append('(')
             .Append(collectionMapping.SourceType)
             .Append(" source");
-        if (collectionMapping.RequiresElementMapper)
+        if (collectionMapping.MapperLocal is { } mapperLocal)
+        {
+            builder.Append(", ")
+                .Append(mapperLocal.Type)
+                .Append(' ')
+                .Append(mapperLocal.Name);
+        }
+        else if (collectionMapping.RequiresElementMapper)
         {
             builder.Append(", global::System.Func<").Append(collectionMapping.SourceElementType).Append(", ")
                 .Append(collectionMapping.TargetElementType).Append("> mapItem");

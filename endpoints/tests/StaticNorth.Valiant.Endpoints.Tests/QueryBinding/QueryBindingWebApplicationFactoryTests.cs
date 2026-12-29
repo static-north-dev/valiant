@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using TUnit.Core.Interfaces;
 using StaticNorth.Valiant.Endpoints.AspNetCore;
+using StaticNorth.Valiant.Endpoints.AspNetCore.TestApp;
 using SampleStartup = StaticNorth.Valiant.Endpoints.AspNetCore.Samples.QueryBinding.Startup;
 using TestApplicationMarker = StaticNorth.Valiant.Endpoints.AspNetCore.TestApp.TestApplicationMarker;
 
@@ -222,6 +223,59 @@ public sealed class QueryBindingWebApplicationFactoryTests(
         using var document = await ReadJson(response);
         await Assert.That(document.RootElement.GetProperty("limit").GetInt32()).IsEqualTo(5);
         await Assert.That(document.RootElement.GetProperty("search").GetString()).IsEqualTo("books");
+    }
+
+    [Test]
+    [Arguments(QueryObjectFormat.DotNotation, "filter[primary].Id=7")]
+    [Arguments(QueryObjectFormat.DeepObject, "filter[primary][Id]=7")]
+    public async Task Endpoint_Serializer_Round_Trips_Declared_Query_Members(
+        QueryObjectFormat objectFormat,
+        string expectedFilter)
+    {
+        var request = new InheritedPagingQuery
+        {
+            Limit = 5,
+            Search = "red tea & books",
+            Filter = new QueryFilter { Id = 7 },
+            Label = "client-only"
+        };
+        var serialized = QueryStringSerializer.Serialize(request, new QuerySerializationOptions
+        {
+            ObjectFormat = objectFormat,
+            UseEndpointQueryNames = true
+        });
+
+        await Assert.That(serialized.IsSuccess).IsTrue();
+        await Assert.That(serialized.QueryString).Contains("page.size=5");
+        await Assert.That(serialized.QueryString).Contains("term=red%20tea%20%26%20books");
+        await Assert.That(serialized.QueryString).Contains(expectedFilter);
+        await Assert.That(serialized.QueryString).DoesNotContain("Label=");
+
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/integration/query/inherited" + serialized.QueryString);
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        using var document = await ReadJson(response);
+        await Assert.That(document.RootElement.GetProperty("limit").GetInt32()).IsEqualTo(5);
+        await Assert.That(document.RootElement.GetProperty("search").GetString()).IsEqualTo("red tea & books");
+        await Assert.That(document.RootElement.GetProperty("filter").GetProperty("id").GetInt32()).IsEqualTo(7);
+        await Assert.That(document.RootElement.GetProperty("label").GetString()).IsEqualTo("default");
+    }
+
+    [Test]
+    public async Task Serializer_Uses_Clr_Names_By_Default_On_Endpoint_Requests()
+    {
+        var serialized = QueryStringSerializer.Serialize(new InheritedPagingQuery
+        {
+            Limit = 5,
+            Search = "books",
+            Label = "client-only"
+        });
+
+        await Assert.That(serialized.IsSuccess).IsTrue();
+        await Assert.That(serialized.QueryString).Contains("Search=books");
+        await Assert.That(serialized.QueryString).Contains("Limit=5");
+        await Assert.That(serialized.QueryString).Contains("Label=client-only");
     }
 
     [Test]

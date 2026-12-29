@@ -1,0 +1,20 @@
+# .NET build, test, and benchmark output
+[Bb]in/
+[Oo]bj/
+TestResults/
+BenchmarkDotNet.Artifacts/
+/artifacts/
+/.artifacts/
+
+# Docusaurus output and published snapshots. Authoring docs live in docs/content.
+/docs/build/
+/docs/.docusaurus/
+/docs/.wrangler/
+/docs/versioned_docs/
+/docs/versioned_sidebars/
+/docs/static/llms-full.txt
+
+# Local tool state
+/.lavish/
+/.serena/
+/.tmp-sdk/

@@ -193,6 +193,24 @@ var result = QueryStringSerializer.Serialize(
 
 The serializer reads public getters, URL-encodes keys and values, and preserves array order. Delimited formats skip null items and omit empty collections. When an optional key is absent, parsing keeps the target property's initialized or default value. To round-trip an omitted empty collection as empty, initialize that property to an empty collection. Complex collection shapes require JSON query values. Strict parsing with JSON disabled treats a scalar value for a collection of strings as literal text. Dot-notation and deep-object serialization return a structured error after 64 nested levels.
 
+When sending a request DTO to a Valiant endpoint that uses strict whole-request
+binding, enable `UseEndpointQueryNames`. For example, when
+`SearchRequest.Search` is marked with `[FromQuery(Name = "term")]`, this emits
+`?term=books`:
+
+```csharp
+var result = QueryStringSerializer.Serialize(
+    new SearchRequest { Search = "books" },
+    new QuerySerializationOptions { UseEndpointQueryNames = true });
+```
+
+This mode emits readable root properties selected by endpoint binding,
+including inherited ones, and uses the declared aliases. Nested members keep
+their CLR names when using dot notation or deep object syntax. Choose formats
+allowed by the receiving endpoint, and avoid aliases that overlap an encoded
+nested property path. The default serializer continues to emit
+CLR property names for standalone parsing and legacy whole-request binding.
+
 ## Structured errors
 
 `QueryErrorKind.Validation` means the supplied value or target shape is invalid—for example, an invalid `Guid`, empty array element, or unsupported type. `QueryErrorKind.Configuration` means the request used a disabled format or serialization options could not represent the requested shape.

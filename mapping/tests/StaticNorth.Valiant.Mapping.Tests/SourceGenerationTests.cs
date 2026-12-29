@@ -1657,7 +1657,9 @@ public sealed partial class SourceGenerationTests
 
         await Assert.That(generated).Contains("new global::System.Collections.Generic.List<global::AddressDto>(source.Count)");
         await Assert.That(generated).Contains("foreach (var item in source)");
-        await Assert.That(generated).Contains("target.Add(mapItem(item));");
+        await Assert.That(generated).Contains("global::StaticNorth.Valiant.Mapping.IMapper<global::Address, global::AddressDto> __valiantMapper0)");
+        await Assert.That(generated).Contains("target.Add(__valiantMapper0.Map(item));");
+        await Assert.That(generated).DoesNotContain("=> __valiantMapper0.Map");
         await Assert.That(generated).DoesNotContain("global::System.Linq.Enumerable.ToList");
         await Assert.That(generated).DoesNotContain("global::System.Linq.Enumerable.Select");
     }
@@ -1708,9 +1710,9 @@ public sealed partial class SourceGenerationTests
 
         await Assert.That(generated).Contains("var target = new global::AddressDto[source.Length];");
         await Assert.That(generated).Contains("for (var sourceIndex = 0; sourceIndex < source.Length; sourceIndex++)");
-        await Assert.That(generated).Contains("target[sourceIndex] = mapItem(item);");
+        await Assert.That(generated).Contains("target[sourceIndex] = __valiantMapper0.Map(item);");
         await Assert.That(generated).Contains("new global::System.Collections.Generic.HashSet<global::AddressDto>(source.Count)");
-        await Assert.That(generated).Contains("target.Add(mapItem(item));");
+        await Assert.That(generated).Contains("target.Add(__valiantMapper0.Map(item));");
         await Assert.That(generated).DoesNotContain("global::System.Linq.Enumerable.Select");
         await Assert.That(generated).DoesNotContain("global::System.Linq.Enumerable.ToArray");
     }

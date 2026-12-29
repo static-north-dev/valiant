@@ -84,6 +84,11 @@ public sealed partial class InheritedPagingQuery : PagingQuery
 {
     [FromQuery(Name = "term")]
     public required string Search { get; init; }
+
+    [FromQuery(Name = "filter[primary]")]
+    public QueryFilter? Filter { get; init; }
+
+    public string Label { get; init; } = "default";
 }
 
 [ValiantEndpoint]
@@ -91,7 +96,10 @@ public sealed class InheritedPagingEndpoint : IEndpoint
 {
     public static IEndpointConventionBuilder Map(IEndpointRouteBuilder builder) =>
         builder.MapGet("/integration/query/inherited", (InheritedPagingQuery query) => TypedResults.Ok(query))
-            .WithQueryParsingOptions(new QueryParsingOptions());
+            .WithQueryParsingOptions(new QueryParsingOptions
+            {
+                SupportedObjectFormats = [QueryObjectFormat.Flat, QueryObjectFormat.DotNotation, QueryObjectFormat.DeepObject]
+            });
 }
 
 public sealed class FilterObservationRequest

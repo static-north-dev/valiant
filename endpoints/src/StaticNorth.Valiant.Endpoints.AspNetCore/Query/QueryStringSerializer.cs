@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 
@@ -256,22 +257,46 @@ public static class QueryStringSerializer
             return;
         }
 
+        if (depth == 0 && options.UseEndpointQueryNames)
+        {
+            foreach (var (property, name, _) in QueryStringParser.GetEndpointQueryProperties(valueType))
+            {
+                WriteProperty(property, name);
+            }
+
+            return;
+        }
+
         foreach (var property in QueryObjectProperties.Get(valueType))
+        {
+            WriteProperty(property, property.Name);
+        }
+
+        void WriteProperty(PropertyInfo property, string name)
         {
             if (property.GetMethod is not { IsPublic: true })
             {
-                continue;
+                return;
             }
 
             var propertyValue = property.GetValue(value);
             if (propertyValue is null)
             {
-                continue;
+                return;
+            }
+
+            if (name.Length == 0)
+            {
+                errors.Add(ConfigurationError(
+                    property.Name,
+                    "InvalidQueryKey",
+                    $"Query property '{property.Name}' has an empty name."));
+                return;
             }
 
             var propertyKey = key.Length == 0
-                ? property.Name
-                : GetNestedKey(key, property.Name, objectFormat);
+                ? name
+                : GetNestedKey(key, name, objectFormat);
             WriteValue(
                 propertyKey,
                 propertyValue,

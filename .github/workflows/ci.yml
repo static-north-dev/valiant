@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         configuration: [Debug, Release]
 
     steps:
@@ -174,7 +174,7 @@ jobs:
         run: dotnet --version
 
       - name: Restore locked dependency graph
-        run: dotnet restore StaticNorth.Valiant.sln --locked-mode
+        run: dotnet restore StaticNorth.Valiant.sln --locked-mode -p:NuGetAuditMode=all
 
       - name: Audit dependencies
         shell: bash

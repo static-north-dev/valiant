@@ -47,7 +47,7 @@ jobs:
         run: dotnet --version
 
       - name: Restore locked dependency graph
-        run: dotnet restore StaticNorth.Valiant.Release.slnf --locked-mode
+        run: dotnet restore StaticNorth.Valiant.Release.slnf --locked-mode -p:NuGetAuditMode=all
 
       - name: Build
         run: >

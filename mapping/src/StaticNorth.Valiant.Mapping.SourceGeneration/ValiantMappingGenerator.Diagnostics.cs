@@ -87,6 +87,8 @@ public sealed partial class ValiantMappingGenerator
                 AppendFingerprintValue(builder, collectionMapping.ArrayAllocationFormat);
                 AppendFingerprintValue(builder, collectionMapping.MappedElementExpression);
                 AppendFingerprintValue(builder, collectionMapping.RequiresElementMapper ? "captured" : "inline");
+                AppendFingerprintValue(builder, collectionMapping.MapperLocal?.Type);
+                AppendFingerprintValue(builder, collectionMapping.MapperLocal?.Name);
                 AppendFingerprintValue(builder, collectionMapping.CapacityExpression);
             }
         }

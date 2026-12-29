@@ -216,13 +216,23 @@ public sealed partial class ValiantMappingGenerator
     private sealed class MappedExpressionModel(
         string expression,
         ImmutableArray<CollectionMappingModel> collectionMappings,
-        bool capturesConfigureLocals = false)
+        bool capturesConfigureLocals = false,
+        ConfiguredMapperLocal? mapperLocal = null)
     {
         public string Expression { get; } = expression;
 
         public ImmutableArray<CollectionMappingModel> CollectionMappings { get; } = collectionMappings;
 
         public bool CapturesConfigureLocals { get; } = capturesConfigureLocals;
+
+        public ConfiguredMapperLocal? MapperLocal { get; } = mapperLocal;
+    }
+
+    private sealed class ConfiguredMapperLocal(string name, string type)
+    {
+        public string Name { get; } = name;
+
+        public string Type { get; } = type;
     }
 
     private sealed class CollectionMappingModel(
@@ -235,7 +245,8 @@ public sealed partial class ValiantMappingGenerator
         string? arrayAllocationFormat,
         string mappedElementExpression,
         string? capacityExpression,
-        bool requiresElementMapper)
+        bool requiresElementMapper,
+        ConfiguredMapperLocal? mapperLocal)
     {
         public string MethodName { get; } = methodName;
 
@@ -254,6 +265,8 @@ public sealed partial class ValiantMappingGenerator
         public string MappedElementExpression { get; } = mappedElementExpression;
 
         public bool RequiresElementMapper { get; } = requiresElementMapper;
+
+        public ConfiguredMapperLocal? MapperLocal { get; } = mapperLocal;
 
         public string ElementMapping => RequiresElementMapper ? "mapItem(item)" : MappedElementExpression;
 

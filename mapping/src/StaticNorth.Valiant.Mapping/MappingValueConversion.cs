@@ -64,18 +64,48 @@ internal static class MappingValueConversion
         target = targetValue ?? target;
         if (source == typeof(IntPtr))
         {
-            if (target == typeof(long)) return value => value is null ? null : (long)(IntPtr)value;
-            if (target == typeof(float)) return value => value is null ? null : (float)(long)(IntPtr)value;
-            if (target == typeof(double)) return value => value is null ? null : (double)(long)(IntPtr)value;
-            if (target == typeof(decimal)) return value => value is null ? null : (decimal)(long)(IntPtr)value;
+            if (target == typeof(long))
+            {
+                return value => value is null ? null : (long)(IntPtr)value;
+            }
+
+            if (target == typeof(float))
+            {
+                return value => value is null ? null : (float)(long)(IntPtr)value;
+            }
+
+            if (target == typeof(double))
+            {
+                return value => value is null ? null : (double)(long)(IntPtr)value;
+            }
+
+            if (target == typeof(decimal))
+            {
+                return value => value is null ? null : (decimal)(long)(IntPtr)value;
+            }
         }
 
         if (source == typeof(UIntPtr))
         {
-            if (target == typeof(ulong)) return value => value is null ? null : (ulong)(UIntPtr)value;
-            if (target == typeof(float)) return value => value is null ? null : (float)(ulong)(UIntPtr)value;
-            if (target == typeof(double)) return value => value is null ? null : (double)(ulong)(UIntPtr)value;
-            if (target == typeof(decimal)) return value => value is null ? null : (decimal)(ulong)(UIntPtr)value;
+            if (target == typeof(ulong))
+            {
+                return value => value is null ? null : (ulong)(UIntPtr)value;
+            }
+
+            if (target == typeof(float))
+            {
+                return value => value is null ? null : (float)(ulong)(UIntPtr)value;
+            }
+
+            if (target == typeof(double))
+            {
+                return value => value is null ? null : (double)(ulong)(UIntPtr)value;
+            }
+
+            if (target == typeof(decimal))
+            {
+                return value => value is null ? null : (decimal)(ulong)(UIntPtr)value;
+            }
         }
 
         if (source.IsEnum)

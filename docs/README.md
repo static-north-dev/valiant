@@ -12,7 +12,7 @@ sections, but share one version inventory, snapshot, and version selector.
 ## Commands
 
 ```bash
-npm install
+npm ci
 npm run start
 npm run build
 npm run serve
@@ -169,7 +169,9 @@ review. After the snapshot is merged, rerun the workflow from `main` to deploy
 the verified commit.
 
 The workflow creates a missing Pages project with production branch `main`.
-The deployed static output is `docs/build`.
+The deployed static output is `docs/build`. The documentation dependency audit
+covers Wrangler. The deploy job installs it from `package-lock.json` and verifies
+the installed version before passing Cloudflare credentials to the deploy action.
 
 Configure these GitHub Actions secrets in the `docs-production` environment.
 Allow deployments to that environment only from the `main` branch.
@@ -277,6 +279,11 @@ stay on the latest compatible release line required by their consumers;
 forcing their newest majors would change the APIs expected by the build tools.
 Tinypool 2.2.0 replaces Docusaurus's older worker pool to remove its critical
 advisories; its major-version migration drops Node.js 18 and is covered by the
-docs builds. Every workflow job that invokes a Docusaurus build has a 20-minute
+docs builds. The `domutils` 4 override requires `css-select` 7 in RenderKid so
+webpack can render build errors. Keep the blog disabled until its Cheerio
+selector supports `domutils` 4. The current selector calls the removed
+`domutils.isTag` function when generating feeds.
+
+Every workflow job that invokes a Docusaurus build has a 20-minute
 timeout. Lower-severity findings in Docusaurus's build/development dependency
 tree remain visible in `npm audit`; they are not added to an exception list.
